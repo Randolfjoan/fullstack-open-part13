@@ -52,8 +52,11 @@ const updateReadingList = async (req, res) => {
   if (read === undefined) {
     return res.status(400).json({ error: ['read is required'] })
   }
+  if (typeof read !== 'boolean') {
+    return res.status(400).json({ error: ['read must be a boolean'] })
+  }
 
-  entry.read = Boolean(read)
+  entry.read = read
   await entry.save()
 
   res.status(200).json(serialize(entry))

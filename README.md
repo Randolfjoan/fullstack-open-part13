@@ -334,70 +334,111 @@ Realice los cambios de base de datos necesarios para esta tarea mediante migraci
 
 ---
 
-## Repository layout
+## Architecture & repository layout
 
 ```
 fullstack-open-part13/
-├── index.js                     # Express app: routes, error middleware, bootstrap
+├── index.js                     # Express app: security headers, JSON limit (100kb), routes, 404, error middleware, SIGINT/SIGTERM shutdown
 ├── cli.js                       # exercise 13.3: prints the blogs from the command line
 ├── commands.sql                 # exercise 13.2: the SQL that creates and seeds the blogs table
-├── models/index.js              # Sequelize models: Blog, User, ReadingList, Session
+├── models/index.js              # Sequelize models & associations: Blog, User, ReadingList, Session
 ├── migrations/                  # Umzug migrations (exercises 13.17, 13.18, 13.19, 13.24)
 │   ├── 001-init-blogs-and-users.js
 │   ├── 002-add-year-to-blogs.js
 │   ├── 003-reading-lists.js
 │   └── 004-sessions.js
 ├── controllers/                 # blogs, users, readinglists, authors, auth, reset
-├── middleware/                  # auth (server side session check), error handler (13.7)
-├── util/                        # db connection, Umzug runner, migrate CLI
+├── middleware/
+│   ├── auth.js                  # Bearer JWT verification + active Session + non-disabled User check
+│   └── errorHandler.js          # Centralized JSON error responses (Sequelize, JWT, malformed JSON, 404/500)
+├── util/
+│   ├── db.js                    # Sequelize instance from TEST_DATABASE_URL || DATABASE_URL
+│   ├── migrator.js              # Umzug configuration (SequelizeStorage -> SequelizeMeta)
+│   └── migrate-cli.js           # CLI runner for migrations up/down
 ├── scripts/
-│   ├── local-checks.js          # LOCAL checks for what the official suite does NOT assert
+│   ├── lint.js                  # `node --check` syntax verification across all .js files
+│   ├── local-checks.js          # LOCAL checks for what the official suite does NOT assert + hardening checks
 │   └── exec-sql.js              # one SQL statement against the application database
 ├── tests/                       # the OFFICIAL autograding suite, copied verbatim
 │   ├── api_ch3.test.js          #   Blogs API, Users API, Authors API
 │   ├── api_ch4.test.js          #   Reading Lists API, Session Management API, Integration
 │   └── helper.js                #   baseURL http://localhost:3001/api, resetAndSeed, login
 ├── docker/
-│   ├── Dockerfile               # node:22 + the official environment (PORT 3001)
+│   ├── Dockerfile               # node:22-bookworm-slim + official verifier environment (PORT 3001)
 │   └── entrypoint-official.sh   # npm ci + run-verifier.sh
-├── run-verifier.sh              # LOCAL verifier: official suite + local checks
-└── .github/workflows/test.yml   # the official CI workflow, adapted to this layout
+├── run-verifier.sh              # LOCAL verifier: migrations + official suite + local checks
+└── .github/workflows/test.yml   # GitHub Actions CI workflow (ubuntu-24.04, postgres:17, node 22)
 ```
 
-### API
+### Request lifecycle & security
 
-| Method | Route | Exercises |
+- `index.js` disables `x-powered-by`, sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`, parses JSON bodies up to `100kb`, mounts all `/api/*` routes, returns `{ "error": ["unknown endpoint"] }` (`404`) for unmatched routes, and routes errors to `middleware/errorHandler.js`.
+- `middleware/auth.js` verifies the `Bearer` JWT against `SECRET`, confirms the token exists in `sessions` for that `user_id`, and rejects disabled or missing users (`401`).
+- `middleware/errorHandler.js` maps Sequelize `UniqueConstraintError` / `ValidationError`, malformed JSON (`400`), oversized payloads (`413`), invalid numeric IDs (`22P02` -> `400`), `ForeignKeyConstraintError` (`404`), JWT errors (`401`), and unexpected failures (`500`) to `{ "error": [...] }` without leaking stack traces or secrets.
+- `index.js` traps `SIGINT` and `SIGTERM` to close the HTTP server and Sequelize connection pool cleanly.
+
+### Migrations (Umzug)
+
+Database schema changes are managed by `util/migrator.js` using Umzug (`SequelizeStorage`, tracked in `SequelizeMeta`) and executed automatically on startup or via `npm run migrate`:
+
+| Migration | Purpose | Exercise |
 |---|---|---|
-| `GET` | `/api/blogs` (with `?search=`) | 13.4, 13.13, 13.14, 13.15 |
-| `POST` | `/api/blogs` (token) | 13.4, 13.10 |
-| `PUT` | `/api/blogs/:id` (likes) | 13.6 |
-| `DELETE` | `/api/blogs/:id` (owner only) | 13.4, 13.11 |
-| `POST` | `/api/users` | 13.8, 13.9 |
-| `GET` | `/api/users`, `/api/users/:id` (with `?read=`) | 13.8, 13.12, 13.20, 13.21, 13.23 |
-| `PUT` | `/api/users/:username` | 13.8 |
-| `GET` | `/api/authors` | 13.16 |
-| `POST` | `/api/readinglists` | 13.20 |
-| `PUT` | `/api/readinglists/:id` (owner only) | 13.22 |
-| `POST` | `/api/login`, `DELETE` `/api/logout` | 13.10, 13.24 |
-| `POST` | `/api/reset` | used by the official test helper |
+| `001-init-blogs-and-users.js` | Creates `users` (`disabled`, timestamps) and `blogs` (`user_id` FK, timestamps) | 13.17 |
+| `002-add-year-to-blogs.js` | Adds nullable `year` column to `blogs` (validated `1991..currentYear`) | 13.18 |
+| `003-reading-lists.js` | Creates `reading_lists` join table with unique `(user_id, blog_id)` index | 13.19 |
+| `004-sessions.js` | Creates `sessions` table (`token` unique, `user_id`) for server-side revocation | 13.24 |
+
+Rollback the latest migration with `node util/migrate-cli.js down`.
+
+### API Endpoints
+
+| Method | Route | Auth / Params | Exercises |
+|---|---|---|---|
+| `GET` | `/api/health` | Public health check (`{ status: 'ok' }`) | — |
+| `GET` | `/api/blogs` | Public; optional `?search=` (case-insensitive `title`/`author`), ordered by `likes DESC` | 13.4, 13.13, 13.14, 13.15 |
+| `POST` | `/api/blogs` | Bearer token + active session; validates `year` (`1991..currentYear`) | 13.4, 13.10, 13.18 |
+| `PUT` | `/api/blogs/:id` | Public; body `{ likes }` (non-negative integer) | 13.6 |
+| `DELETE` | `/api/blogs/:id` | Bearer token + active session; blog owner only (`401` otherwise) | 13.4, 13.11 |
+| `POST` | `/api/users` | Public; `username` must be a valid email (`isEmail`) | 13.8, 13.9 |
+| `GET` | `/api/users` | Public; includes each user's `blogs` | 13.8, 13.12 |
+| `GET` | `/api/users/:id` | Public; includes `blogs` and `readings`, optional `?read=true\|false` | 13.12, 13.20, 13.21, 13.23 |
+| `PUT` | `/api/users/:username` | Public; updates `username` (`newUsername` or `username`) and/or `name` | 13.8 |
+| `GET` | `/api/authors` | Public; SQL `COUNT`/`SUM` grouped by `author`, ordered by total likes `DESC` | 13.16 |
+| `POST` | `/api/readinglists` | Public; body `{ blogId, userId }` | 13.20 |
+| `PUT` | `/api/readinglists/:id` | Bearer token + active session; owner only, body `{ read: boolean }` | 13.22 |
+| `POST` | `/api/login` | Public; body `{ username, password }`, rejects `disabled` users, stores session | 13.10, 13.24 |
+| `DELETE` | `/api/logout` | Bearer token + active session; deletes all active sessions for the user | 13.24 |
+| `POST` | `/api/reset` | Truncates tables and resets identities for the official test helper | test helper |
 
 ---
 
 ## How to run
 
+Environment variables (see `.env.example`):
+
+- `PORT`: HTTP port (default `3001`)
+- `SECRET`: JWT signing secret (required when `NODE_ENV=production`)
+- `DATABASE_URL` (or `TEST_DATABASE_URL`): PostgreSQL connection string
+
 ```bash
-# with Docker (the official environment: node 22 + postgres 17)
+# 1) Directly against a local PostgreSQL instance
+export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/test_db?sslmode=disable"
+export SECRET=test_secret
+npm ci
+npm run lint             # syntax check across all .js files
+npm run migrate          # applies the Umzug migrations
+npm start                # http://localhost:3001
+
+# Run tests (against the running app on port 3001)
+npm test                 # the official suite (34 tests, unmodified)
+node scripts/local-checks.js
+
+# 2) Or with Docker (the official environment: node 22 + postgres 17)
 docker build -f docker/Dockerfile -t p13app .
 docker run --rm -e DATABASE_URL="postgresql://postgres:postgres@host.docker.internal:5432/test_db?sslmode=disable" p13app
 
-# or directly, against a PostgreSQL you already have
-export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/test_db?sslmode=disable"
-export SECRET=test_secret
-npm install
-npm run migrate          # applies the Umzug migrations
-npm start                # http://localhost:3001
-npm test                 # the official suite, unmodified
-node scripts/local-checks.js
+# 3) Or run the full local verifier script (migrations + app + official suite + local checks)
+bash run-verifier.sh
 ```
 
 ## The verifier is LOCAL
@@ -454,7 +495,7 @@ Two differences are declared explicitly:
 The official suite covers 34 assertions over blogs, likes, users, authors, reading lists and
 sessions. It does **not** assert exercises 13.2, 13.3, 13.9, 13.11, 13.12, 13.13, 13.14,
 13.15, 13.17, 13.18, 13.21, 13.23, nor the "disabled user" half of 13.24. Those are asserted
-by `scripts/local-checks.js` (**35 checks, 35 passed**), against the same running
+by `scripts/local-checks.js` (**39 checks, 39 passed** — 35 exercise assertions plus 4 Express hardening checks), against the same running
 application, so that "all 24 exercises" is a measured claim:
 
 | Exercise | Local check |

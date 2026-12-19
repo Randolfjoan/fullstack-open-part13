@@ -1,8 +1,6 @@
 const { DataTypes } = require('sequelize')
 const { sequelize } = require('../util/db')
 
-const CURRENT_YEAR = new Date().getFullYear()
-
 const Blog = sequelize.define(
   'blog',
   {
@@ -10,11 +8,19 @@ const Blog = sequelize.define(
     author: { type: DataTypes.STRING, allowNull: false, validate: { notEmpty: true } },
     url: { type: DataTypes.STRING, allowNull: false, validate: { notEmpty: true } },
     title: { type: DataTypes.STRING, allowNull: false, validate: { notEmpty: true } },
-    likes: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    likes: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, validate: { isInt: true, min: 0 } },
     year: {
       type: DataTypes.INTEGER,
       allowNull: true,
-      validate: { isInt: true, min: 1991, max: CURRENT_YEAR },
+      validate: {
+        isInt: true,
+        min: 1991,
+        maxCurrentYear(value) {
+          if (value !== null && value !== undefined && Number(value) > new Date().getFullYear()) {
+            throw new Error('Validation max on year failed')
+          }
+        },
+      },
     },
   },
   { tableName: 'blogs', timestamps: true, underscored: true }

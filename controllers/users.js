@@ -14,13 +14,16 @@ const serializeUser = (user) => ({
 const createUser = async (req, res) => {
   const { username, name, password } = req.body || {}
 
-  if (!username || !name) {
+  if (typeof username !== 'string' || typeof name !== 'string' || !username.trim() || !name.trim()) {
     return res.status(400).json({ error: ['username and name are required'] })
+  }
+  if (password !== undefined && password !== null && typeof password !== 'string') {
+    return res.status(400).json({ error: ['password must be a string'] })
   }
 
   const password_hash = password ? await bcrypt.hash(password, 10) : null
 
-  const user = await User.create({ username, name, password_hash })
+  const user = await User.create({ username: username.trim(), name: name.trim(), password_hash })
 
   const created = await User.findByPk(user.id, { include: [{ model: Blog, as: 'blogs' }] })
 
@@ -78,18 +81,25 @@ const getUser = async (req, res) => {
 
 const updateUsername = async (req, res) => {
   const { username } = req.params
-  const { name, newUsername } = req.body || {}
+  const { name, newUsername, username: bodyUsername } = req.body || {}
+  const nextUsername = newUsername !== undefined ? newUsername : bodyUsername
 
   const user = await User.findOne({ where: { username } })
   if (!user) {
     return res.status(404).json({ error: ['user not found'] })
   }
 
-  if (newUsername !== undefined) {
-    user.username = newUsername
+  if (nextUsername !== undefined) {
+    if (typeof nextUsername !== 'string') {
+      return res.status(400).json({ error: ['username must be a string'] })
+    }
+    user.username = nextUsername.trim()
   }
   if (name !== undefined) {
-    user.name = name
+    if (typeof name !== 'string') {
+      return res.status(400).json({ error: ['name must be a string'] })
+    }
+    user.name = name.trim()
   }
 
   await user.save()

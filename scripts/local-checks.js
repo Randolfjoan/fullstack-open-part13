@@ -237,6 +237,39 @@ const main = async () => {
     sqlFile.includes('url') && sqlFile.includes('title') && sqlFile.includes('likes'),
     `${sqlFile.length} bytes`)
 
+  // ---- Express hardening & error handling checks -------------------------------
+  const healthRes = await fetch(`${BASE}/health`)
+  record('hardening: cabeceras de seguridad presentes y sin x-powered-by',
+    healthRes.status === 200 &&
+    healthRes.headers.get('x-powered-by') === null &&
+    healthRes.headers.get('x-content-type-options') === 'nosniff' &&
+    healthRes.headers.get('x-frame-options') === 'DENY' &&
+    healthRes.headers.get('referrer-policy') === 'no-referrer')
+
+  const notFound = await req('GET', '/does-not-exist')
+  record('hardening: ruta desconocida devuelve 404 JSON sin stack',
+    notFound.status === 404 &&
+    Array.isArray(notFound.body && notFound.body.error) &&
+    notFound.body.stack === undefined,
+    `status=${notFound.status}`)
+
+  const malformedRes = await fetch(`${BASE}/blogs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{"bad":',
+  })
+  const malformedJson = await malformedRes.json()
+  record('hardening: JSON malformado devuelve 400 JSON sin stack',
+    malformedRes.status === 400 &&
+    Array.isArray(malformedJson.error) &&
+    malformedJson.stack === undefined,
+    `status=${malformedRes.status}`)
+
+  const badId = await req('GET', '/users/not-an-id')
+  record('hardening: id no numerico devuelve 400 JSON',
+    badId.status === 400 && Array.isArray(badId.body && badId.body.error),
+    `status=${badId.status}`)
+
   console.log('')
   console.log(`LOCAL CHECKS: ${results.length - failed}/${results.length} passed`)
   process.exit(failed === 0 ? 0 : 1)

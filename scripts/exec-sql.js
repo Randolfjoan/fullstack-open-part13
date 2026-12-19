@@ -7,6 +7,7 @@
  *
  * Usage: node scripts/exec-sql.js "SELECT ..."
  */
+require('dotenv').config()
 const { sequelize } = require('../models')
 
 const sql = process.argv[2]

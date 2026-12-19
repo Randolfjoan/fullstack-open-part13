@@ -1,5 +1,8 @@
 node_modules
 npm-debug.log
-app.log
+*.log
 .git
+.github
 .env
+.env.*
+!.env.example

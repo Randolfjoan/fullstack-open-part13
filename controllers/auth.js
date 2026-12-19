@@ -7,11 +7,11 @@ const { SECRET } = require('../middleware/auth')
 const login = async (req, res) => {
   const { username, password } = req.body || {}
 
-  if (!username || !password) {
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
     return res.status(400).json({ error: ['username and password are required'] })
   }
 
-  const user = await User.findOne({ where: { username } })
+  const user = await User.findOne({ where: { username: username.trim() } })
   if (!user) {
     return res.status(401).json({ error: ['invalid credentials'] })
   }

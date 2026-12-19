@@ -19,10 +19,11 @@ const listBlogs = async (req, res) => {
   const { search } = req.query
   const where = {}
 
-  if (search) {
+  if (typeof search === 'string' && search.trim().length > 0) {
+    const term = search.trim()
     where[Op.or] = [
-      { title: { [Op.iLike]: `%${search}%` } },
-      { author: { [Op.iLike]: `%${search}%` } },
+      { title: { [Op.iLike]: `%${term}%` } },
+      { author: { [Op.iLike]: `%${term}%` } },
     ]
   }
 
@@ -61,11 +62,14 @@ const updateLikes = async (req, res) => {
   if (!blog) {
     return res.status(404).json({ error: ['blog not found'] })
   }
-  if (likes === undefined || likes === null || Number.isNaN(Number(likes))) {
-    return res.status(400).json({ error: ['likes must be a number'] })
+  const parsedLikes = typeof likes === 'number' || (typeof likes === 'string' && likes.trim() !== '')
+    ? Number(likes)
+    : Number.NaN
+  if (!Number.isInteger(parsedLikes) || parsedLikes < 0) {
+    return res.status(400).json({ error: ['likes must be a non-negative integer'] })
   }
 
-  blog.likes = Number(likes)
+  blog.likes = parsedLikes
   await blog.save()
 
   const updated = await Blog.findByPk(blog.id, {

@@ -8,6 +8,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "start:test": "node index.js",
+    "lint": "node scripts/lint.js",
     "test": "node --test --test-concurrency=1 tests/api_ch3.test.js tests/api_ch4.test.js",
     "migrate": "node util/migrate-cli.js",
     "cli": "node cli.js",
