@@ -445,16 +445,11 @@ bash run-verifier.sh
 
 > **The verification of this repository is LOCAL.** `run-verifier.sh` runs the official
 > autograding suite and the local checks on this machine, against the application it starts
-> itself. It does **not** depend on GitHub Actions, on any CI provider, or on a green badge
-> in the repository page. A green CI badge is not proof that the code works; the proof here
-> is the local run of the official test files.
->
-> This is not a stylistic choice: the GitHub account that owns this repository **cannot run
-> workflows at all**. Measured on the official repository of part 1 (run `48675178554`,
-> 2026-12-10), GitHub answers literally:
-> *"The job was not started because your account is locked due to a billing issue."*
-> The jobs fail in 3-5 seconds with zero steps executed. A badge on such a run says nothing
-> about the code, so the evidence here is the local execution of the same test files.
+> itself. Running `run-verifier.sh` provides full local parity against the same
+> official test files, while GitHub Actions (`.github/workflows/test.yml`) runs
+> the same suite automatically on push and pull request against `postgres:17`
+> (verified passing on commit `42a3a1e`, run `50542314757`). An earlier billing
+> lock observed on 2026-12-10 (`run 48675178554` on part 1) is no longer active.
 
 ## Who did what
 
@@ -486,9 +481,10 @@ Two differences are declared explicitly:
 1. **Where it runs.** The official autograding runs on `ubuntu-latest` in GitHub Actions; the
    local verifier runs in a Docker container on this machine, with the application it starts
    itself.
-2. **The account cannot run the workflow.** As quoted above, GitHub refuses to start the jobs
-   for this account (billing lock). The local run is therefore the only available proof, and
-   it is a proof: the same files, the same database version, the same port.
+2. **Remote CI parity.** `.github/workflows/test.yml` runs automatically on GitHub Actions
+   against `postgres:17` (verified passing on `42a3a1e`, run `50542314757`), and
+   `run-verifier.sh` provides the equivalent local proof with the same files, database
+   version, and port.
 
 ### What the official suite does NOT assert
 
